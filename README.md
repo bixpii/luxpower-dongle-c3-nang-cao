@@ -1,45 +1,75 @@
 # LuxPower Dongle ESP32-C3 — Phiên bản Nâng cao
 
-Firmware độc lập chạy trực tiếp trên Dongle ESP32-C3 cho biến tần LuxPower (tách biệt hoàn toàn với repo cũ), tích hợp điều khiển sạc lưới thông minh, giới hạn an toàn phần cứng và tự động tối ưu điện 3 giá EVN không phụ thuộc Home Assistant.
+> Repo này được phát triển độc lập dựa trên nền tảng bản gốc `luxpower-dongle-c3` (LuxPower Dongle Core + RS485 + LuxCloud + MQTT TLS + Bộ tính tiền điện 3 giá EVN), bổ sung các tính năng **tự động thông minh & bảo vệ pin chạy độc lập 100% ngay trên Dongle ESP32-C3** (không phụ thuộc Home Assistant hay Internet).
 
 ---
 
-## Các chức năng chính trong bản cập nhật
+## So sánh nhanh: Bản gốc vs. Bản Nâng cao
 
-### 1. Tự động 3 giá EVN (Độc lập 100% trên Dongle)
-- Công tắc **`Tự động 3 giá EVN`** (lưu trạng thái trong NVS):
-  - **Khung Thấp điểm (`22:35 – 06:00`):** tự đặt `Sạc AC 3 = 22:35 ~ 06:00`, sạc tới **`SOC sạc thấp điểm`** (mặc định `50%`) và đặt `On-Grid Cut-Off SOC = 90%` để ưu tiên dùng lưới thấp điểm, chừa dung lượng đón nắng ngày hôm sau.
-  - **Khung Đón nắng (`06:00` -> trước giờ sạc bù):** hạ `On-Grid Cut-Off SOC` về **`SOC giữ lại tối thiểu`** (mặc định `15%`) để xả bình thường và đón PV.
-  - **Khung Sạc bù trước Cao điểm (mục tiêu `17:15`):** tự tính thời gian cần sạc dựa trên `Dung lượng Pin` (mặc định `16.0 kWh`), `Battery SOC` hiện tại và `AC Charge Power` (hiệu suất `92%`). Nếu trời mưa/thiếu nắng làm `SOC < 98%` khi đến mốc `17:15 - T_sạc`, dongle tự kích hoạt sạc bù để kịp `100%` trước giờ cao điểm chiều.
-  - **Khung Cao điểm (`17:15 – 22:35`):** giữ `On-Grid Cut-Off SOC = 15%` để xả tối đa, tránh mua điện giá cao điểm.
-  - Tự nhường quyền nếu người dùng đang bật **`Sạc Pin bằng Điện lưới`** thủ công.
-
-### 2. Dự báo Pin & Lịch sạc bù (Chạy trên Dongle)
-- **`Dự kiến Pin` (`ts_batt_eta`):** làm mượt `Battery Power` bằng EMA để dự báo giờ chạm mức giữ `15%` (khi đang xả) hoặc giờ đầy `100%` (khi đang sạc), ví dụ: `Hết 15% lúc 19:40 (3g15p)`.
-- **`Lịch sạc bù 17:15` (`ts_evn_topup_eta`):** liên tục cập nhật mốc giờ cần bắt đầu sạc lưới để kịp `100%` trước `17:15`.
-
-### 3. Nút `"Sạc Pin bằng Điện lưới"` (thay thế `Quick Charge 1hr`)
-- **`Tắt`:** dừng sạc cưỡng bức và khôi phục nguyên trạng cấu hình trước đó (giữ nguyên `Sạc AC = ON` nếu trước đó đang bật để không ảnh hưởng Khung 1 & Khung 2).
-- **`Sạc dự trữ`:** sạc tới `100%` và đặt `On-Grid Cut-Off SOC = 100%` để giữ nguyên không xả.
-- **`Sạc xong xả`:** sạc tới đúng mức `SOC dừng sạc AC` đang cài (liên tục 30s), sau đó tự trả lại cấu hình cũ để xả dùng bình thường.
-- Hỗ trợ chuyển thẳng giữa `Sạc dự trữ` <-> `Sạc xong xả` mà không mất snapshot gốc (`lux_gc_has_snap`), tự hủy nếu tắt tay `Sạc AC`, và lưu trạng thái qua reboot trong NVS.
-
-### 4. Giới hạn an toàn trong Firmware
-- **Giới hạn `AC Charge Power` theo số lượng pin (`u16(96)`):**
-  - `<= 1` pin lưu trữ: khóa cứng tối đa **`6.0 kW`** (bảo vệ đường dây).
-  - `>= 2` pin lưu trữ: mở mặc định theo biến tần (tối đa `20.0 kW`).
-- **Giới hạn `Off-Grid Cut-Off SOC` (`reg 125`) & `On-Grid Cut-Off SOC` (`reg 105`):** khóa cứng tối thiểu **`10%`** để bảo vệ pin Lithium.
-
-### 5. Khung giờ Sạc AC (`HH:MM` từng phút)
-- Cả 6 entity `Sạc AC 1/2/3 - Bắt đầu / Kết thúc` dùng `text` (`HH:MM`) chính xác từng phút qua MQTT, đồng bộ 2 chiều với HA Time Picker và tự dọn sạch các topic `select`/`time` cũ.
+| Tính năng | Bản gốc (`luxpower-dongle-c3`) | Bản Nâng cao (`luxpower-dongle-c3-nang-cao`) |
+|---|---|---|
+| **Hẹn giờ sạc nhanh** | `Quick Charge 1hr` (chạy 60 phút rồi tắt, dễ bị đè `T3`) | Thay bằng nút **`Sạc Pin bằng Điện lưới`** (`Tắt` / `Sạc dự trữ` / `Sạc xong xả`), tự lưu & trả lại cấu hình cũ nguyên vẹn |
+| **3 khung giờ Sạc AC** | Chỉ có ở bản sửa rời hoặc bước 5 phút | Đủ cả **6 ô nhập `HH:MM` từng phút** (`Sạc AC 1/2/3`), đồng bộ 2 chiều với HA Time Picker |
+| **Tự động điện 3 giá EVN** | Chưa có (phải chỉnh tay hoặc dùng HA Automation) | **Có sẵn trên Dongle:** tự sạc thấp điểm `22:35–06:00`, tự tính giờ sạc bù trước `17:15`, tự xả né cao điểm `17:15–22:35` |
+| **Dự báo hết/đầy pin** | Chưa có | **2 cảm biến trực tiếp trên Dongle:** `Dự kiến Pin` (giờ hết/đầy) & `Lịch sạc bù 17:15` |
+| **Bảo vệ công suất sạc AC** | Khóa cứng `6 kW` hoặc theo biến tần | **Tự nhận diện số pin:** `<= 1` pin khóa tối đa `6.0 kW` bảo vệ dây dẫn; `>= 2` pin mở mặc định theo biến tần |
+| **Bảo vệ cạn pin Lithium** | Cho phép nhập `0%` | Khóa cứng **`Off-Grid` & `On-Grid Cut-Off SOC >= 10%`** ngay trong firmware |
 
 ---
 
-## Thông số mặc định (có thể chỉnh trực tiếp trên HA)
-| Thông số | Mặc định | Phạm vi |
-|---|---:|---|
-| `Dung lượng Pin` | `16.0 kWh` | `1.0 – 100.0 kWh` |
-| `SOC giữ lại tối thiểu` | `15%` | `10 – 50%` |
-| `SOC sạc thấp điểm` | `50%` | `20 – 100%` |
-| `Off-Grid / On-Grid Cut-Off SOC` | `>= 10%` | `10 – 90% / 100%` |
-| `AC Charge Power` (1 pin / >=2 pin) | `<= 6.0 kW` / theo biến tần | `0 – 20.0 kW` |
+## Giải thích chi tiết & dễ hiểu từng nâng cấp
+
+### 1. Tự động tối ưu điện 3 giá EVN (`Tự động 3 giá EVN`)
+Giải quyết bài toán thực tế khi dùng điện 3 giá: *sáng cần chừa trống pin để đón nắng PV miễn phí, nhưng chiều tối `17:00–17:30` bước vào giờ Cao điểm (điện đắt nhất) mà trời mưa/hết nắng sớm thì lại thiếu pin.*
+
+Khi bật công tắc **`Tự động 3 giá EVN`** (chạy độc lập ngay trên chip ESP32-C3 của dongle):
+- **Đêm Thấp điểm (`22:35 – 06:00`, điện rẻ nhất):**
+  - Dongle tự bật sạc lưới qua `T3` tới mức **`SOC sạc thấp điểm`** (mặc định **`50%`**, bạn chỉnh được từ `20–100%`).
+  - Đặt `On-Grid Cut-Off SOC = 90%` để ban đêm ưu tiên dùng điện lưới giá rẻ, không xả pin.
+  - Sáng `06:00`, pin đang có `50%` — vừa đủ dùng buổi sáng mà vẫn **chừa trống `50%` để đón nắng trưa**.
+- **Ban ngày Đón nắng (`06:00` -> trước giờ sạc bù):**
+  - Dongle hạ `On-Grid Cut-Off SOC` xuống mức **`SOC giữ lại tối thiểu`** (mặc định **`15%`**) để pin xả/nạp theo nắng PV bình thường.
+- **Tự canh Sạc bù trước giờ Cao điểm (`17:15`):**
+  - Dựa vào **`Dung lượng Pin`** (mặc định `16.0 kWh`), `% Pin` hiện tại và `AC Charge Power` (hiệu suất `92%`), dongle liên tục tính ra **giờ phải bắt đầu sạc bù** để đúng **`17:15`** pin chạm **`100%`**.
+  - Nếu trời nắng tốt -> PV tự đẩy pin lên -> giờ sạc bù tự lùi lại (hoặc không cần sạc lưới).
+  - Nếu trời mưa/thiếu nắng -> đúng giờ tính toán mà `SOC < 98%`, dongle tự bật sạc lưới ở giá Bình thường để **kịp đầy `100%` trước `17:15`**.
+- **Chiều tối Cao điểm (`17:15 – 22:35`, điện đắt nhất):**
+  - Dongle tắt sạc bù, giữ `On-Grid Cut-Off SOC = 15%` để pin xả hết lực gánh tải nhà, **né mua điện giá cao điểm**.
+- *(Nếu bạn bật tay **`Sạc Pin bằng Điện lưới`** thì chế độ tự động tự nhường quyền, không ghi đè lệnh tay.)*
+
+### 2. Dự báo Pin & Lịch sạc bù (Chạy trực tiếp trên Dongle)
+- **`Dự kiến Pin`:** làm mượt công suất sạc/xả bằng trung bình trượt (EMA) để tránh nhảy số khi thiết bị đóng/ngắt:
+  - Đang xả: báo rõ **`Hết 15% lúc HH:MM (Xg Yp)`**.
+  - Đang sạc: báo rõ **`Đầy 100% lúc HH:MM (Xg Yp)`**.
+- **`Lịch sạc bù 17:15`:** báo rõ **`Sạc bù lúc HH:MM (cần Xg Yp)`** hoặc **`Đã đủ 100% trước 17:15`**.
+
+### 3. Nút `"Sạc Pin bằng Điện lưới"` (thay cho `Quick Charge 1hr`)
+Gồm 3 chế độ gọn gàng, lưu trạng thái trong bộ nhớ Flash (NVS) nên mất điện/reboot dongle vẫn nhớ:
+1. **`Tắt`:** dừng sạc lưới cưỡng bức và khôi phục toàn bộ thông số cũ (`T3`, `SOC dừng sạc AC`, `On-Grid Cut-Off SOC`). *Lưu ý: nếu trước đó `Sạc AC` đang bật để chạy Khung 1 & Khung 2 thì dongle **giữ nguyên `Sạc AC = ON`**, không làm gián đoạn lịch cũ.*
+2. **`Sạc dự trữ`:** sạc đầy `100%` và đẩy `On-Grid Cut-Off SOC = 100%` để giữ nguyên pin đầy, **không xả** (rất hữu ích trước khi mất điện / bão).
+3. **`Sạc xong xả`:** sạc tới đúng mức **`SOC dừng sạc AC`** bạn đang cài (giữ ổn định 30 giây), rồi tự động trả lại `T3` & cấu hình cũ để pin tự xả dùng bình thường.
+- Hỗ trợ chuyển thẳng giữa **`Sạc dự trữ`** <-> **`Sạc xong xả`** mà không mất snapshot gốc, và tự hủy nếu bạn gạt tắt tay công tắc `Sạc AC`.
+
+### 4. Giới hạn an toàn phần cứng ngay trong Firmware
+- **Bảo vệ đường dây theo số lượng pin (`u16(96)`):**
+  - Khi phát hiện chỉ có **`<= 1` pin lưu trữ**: `AC Charge Power` bị khóa cứng tối đa **`6.0 kW`** (cả khi chỉnh trên HA lẫn khi đọc từ inverter).
+  - Khi phát hiện **`>= 2` pin lưu trữ**: mở mặc định theo công suất biến tần (tối đa `20.0 kW`).
+- **Bảo vệ pin Lithium:** khóa cứng **`Off-Grid Cut-Off SOC` (`reg 125`)** và **`On-Grid Cut-Off SOC` (`reg 105`) >= `10%`**, không cho phép xả cạn kiệt dưới `10%`.
+
+---
+
+## Thông số mặc định (chỉnh trực tiếp trên Home Assistant)
+| Thông số | Mặc định | Phạm vi | Ý nghĩa |
+|---|---:|---|---|
+| `Dung lượng Pin` | `16.0 kWh` | `1.0 – 100.0 kWh` | Dùng để tính giờ hết pin & giờ sạc bù `17:15` |
+| `SOC giữ lại tối thiểu` | `15%` | `10 – 50%` | Mức `On-Grid Cut-Off` ban ngày/cao điểm & mốc tính hết pin |
+| `SOC sạc thấp điểm` | `50%` | `20 – 100%` | Mức sạc đêm `22:35–06:00` để chừa trống đón nắng |
+| `Off-Grid / On-Grid Cut-Off SOC` | `>= 10%` | `10 – 90% / 100%` | Khóa an toàn chống kiệt pin Lithium |
+| `AC Charge Power` | `<= 6.0 kW` (1 pin) | `0 – 20.0 kW` (>=2 pin) | Tự động giới hạn theo số lượng pin phát hiện |
+
+---
+
+## Cập nhật OTA
+- Link firmware OTA mặc định của repo này:
+  - `https://raw.githubusercontent.com/bixpii/luxpower-dongle-c3-nang-cao/main/ota-update/firmware.ota.bin`
+  - `https://raw.githubusercontent.com/bixpii/luxpower-dongle-c3-nang-cao/main/ota-update/firmware.ota.bin.md5`

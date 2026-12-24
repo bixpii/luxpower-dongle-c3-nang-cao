@@ -2738,7 +2738,7 @@ text:
     name: "OTA Firmware URL"
     icon: "mdi:link"
     mode: text
-    initial_value: "https://raw.githubusercontent.com/bixpii/luxpower-dongle-c3/main/ota-update/firmware.ota.bin"
+    initial_value: "https://raw.githubusercontent.com/bixpii/luxpower-dongle-c3-nang-cao/main/ota-update/firmware.ota.bin"
     restore_value: true
     optimistic: true
     entity_category: config
